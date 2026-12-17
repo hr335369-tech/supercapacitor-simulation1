@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Supercapacitor Charge & Discharge Simulator</title>
+<style>
+:root{--bg:#0b1220;--panel:#121d30;--panel2:#18263d;--text:#eaf1ff;--muted:#a8b6cc;--cyan:#45d6e8;--orange:#ffb454;--green:#65d69a}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#08111f,#10213a);color:var(--text);font:15px/1.5 system-ui,Segoe UI,Arial}
+header{padding:28px 18px 18px;text-align:center}h1{margin:0;font-size:clamp(24px,4vw,38px)}header p{color:var(--muted);margin:8px auto;max-width:760px}
+main{max-width:1100px;margin:auto;padding:12px 16px 40px}.layout{display:grid;grid-template-columns:320px 1fr;gap:16px}
+.panel{background:rgba(18,29,48,.96);border:1px solid #263955;border-radius:16px;padding:18px;box-shadow:0 12px 30px #0003}
+h2{font-size:18px;margin:0 0 14px}.field{margin:13px 0}.field label{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px}.field input{width:100%;margin-top:7px;accent-color:var(--cyan)}.value{color:var(--text);font-weight:700}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}button{border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;background:var(--cyan);color:#07131e}button.secondary{background:#263955;color:var(--text)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}.metric{background:var(--panel2);border-radius:12px;padding:12px}.metric small{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:20px;display:block;margin-top:4px}
+.chart-wrap{background:#0a1424;border:1px solid #263955;border-radius:12px;padding:10px;margin:12px 0}.chart-wrap canvas{width:100%;height:260px;display:block}
+.legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.note{color:var(--muted);font-size:13px}.formula{background:#0a1424;padding:12px;border-radius:10px;color:#d6e6ff;overflow-wrap:anywhere}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.metric:last-child{grid-column:span 2}}
+</style>
+</head>
+<body>
+<header>
+<h1>Supercapacitor Simulator</h1>
+<p>Explore charging and discharging curves, estimate capacitance, stored energy, energy density and average power density.</p>
+</header>
+<main>
+<div class="layout">
+<section class="panel">
+<h2>Experiment settings</h2>
+<div class="field"><label for="voltage">Supply / initial voltage <span class="value" id="voltageVal">8.0 V</span></label><input id="voltage" type="range" min="1" max="20" step=".5" value="8"></div>
+<div class="field"><label for="cap">Capacitance <span class="value" id="capVal">10 F</span></label><input id="cap" type="range" min="1" max="100" step="1" value="10"></div>
+<div class="field"><label for="res">Resistance <span class="value" id="resVal">100 Ω</span></label><input id="res" type="range" min="10" max="1000" step="10" value="100"></div>
+<div class="field"><label for="mass">Supercapacitor mass <span class="value" id="massVal">20 g</span></label><input id="mass" type="range" min="1" max="200" step="1" value="20"></div>
+<div class="field"><label for="duration">Simulation duration <span class="value" id="durationVal">500 s</span></label><input id="duration" type="range" min="50" max="2000" step="50" value="500"></div>
+<div class="buttons"><button id="run">Run simulation</button><button class="secondary" id="reset">Reset defaults</button></div>
+<p class="note">This is an ideal RC model. Real supercapacitors may show leakage, ESR and non-ideal behaviour.</p>
+</section>
+<section class="panel">
+<h2>Voltage vs time</h2>
+<div class="metrics">
+<div class="metric"><small>Capacitance</small><strong id="mCap">10.00 F</strong></div>
+<div class="metric"><small>Stored energy</small><strong id="mEnergy">0.089 Wh</strong></div>
+<div class="metric"><small>Energy density</small><strong id="mDensity">4.00 Wh/kg</strong></div>
+<div class="metric"><small>Initial current</small><strong id="mCurrent">80.0 mA</strong></div>
+<div class="metric"><small>Time constant (RC)</small><strong id="mTau">1,000 s</strong></div>
+<div class="metric"><small>Avg. power density*</small><strong id="mPower">— W/kg</strong></div>
+</div>
+<div class="chart-wrap"><canvas id="chart" width="900" height="330" aria-label="Charge and discharge voltage graph"></canvas></div>
+<div class="legend"><span><i class="dot" style="background:#45d6e8"></i>Charging</span><span><i class="dot" style="background:#ffb454"></i>Discharging</span></div>
+<h2 style="margin-top:18px">Calculated results</h2>
+<div class="formula" id="details"></div>
+<p class="note">*Average discharge power density is estimated as stored energy divided by the ideal discharge time over the displayed duration. Energy density uses the entered mass.</p>
+</section>
+</div>
+</main>
+<footer>Educational laboratory simulation · Supercapacitor charge and discharge</footer>
+<script>
+const $=id=>document.getElementById(id);
+const controls=['voltage','cap','res','mass','duration'];
+function fmt(n,d=2){return Number(n).toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});}
+function draw(){
+ const V=+$('voltage').value,C=+$('cap').value,R=+$('res').value,m=+$('mass').value/1000,T=+$('duration').value;
+ $('voltageVal').textContent=fmt(V,1)+' V';$('capVal').textContent=C+' F';$('resVal').textContent=R+' Ω';$('massVal').textContent=m*1000+' g';$('durationVal').textContent=T+' s';
+ const tau=R*C, E=.5*C*V*V, Wh=E/3600, density=Wh/m, I=V/R, dischargeTime=T, pDensity=(E/dischargeTime)/m;
+ $('mCap').textContent=fmt(C)+' F';$('mEnergy').textContent=fmt(Wh,4)+' Wh';$('mDensity').textContent=fmt(density)+' Wh/kg';
+ $('mCurrent').textContent=fmt(I*1000,1)+' mA';$('mTau').textContent=fmt(tau,1)+' s';$('mPower').textContent=fmt(pDensity)+' W/kg';
+ $('details').innerHTML=`Stored energy: E = ½CV² = ${fmt(E,3)} J<br>Energy density: E/m = ${fmt(density)} Wh/kg<br>Initial current: I₀ = V/R = ${fmt(I*1000,2)} mA<br>Time constant: τ = RC = ${fmt(tau,2)} s<br>Ideal charge: Vc(t) = V(1 − e<sup>−t/RC</sup>)<br>Ideal discharge: Vc(t) = V e<sup>−t/RC</sup>`;
+ plot(V,tau,T);
+}
+function plot(V,tau,T){
+ const c=$('chart'),ctx=c.getContext('2d'),w=c.width,h=c.height,L=58,R=20,top=18,bottom=42,pw=w-L-R,ph=h-top-bottom;
+ ctx.clearRect(0,0,w,h);ctx.fillStyle='#0a1424';ctx.fillRect(0,0,w,h);
+ ctx.font='13px system-ui';ctx.strokeStyle='#263955';ctx.fillStyle='#a8b6cc';ctx.lineWidth=1;
+ for(let i=0;i<=4;i++){let y=top+ph*i/4;ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(w-R,y);ctx.stroke();ctx.fillText(fmt(V*(1-i/4),1),8,y+4)}
+ for(let i=0;i<=5;i++){let x=L+pw*i/5;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+ph);ctx.stroke();ctx.fillText(fmt(T*i/5,0),x-13,h-15)}
+ ctx.fillText('Voltage (V)',L,13);ctx.fillText('Time (s)',w/2-22,h-2);
+ function line(color,fn){ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=3;for(let i=0;i<=300;i++){let t=T*i/300,v=fn(t),x=L+pw*i/300,y=top+ph*(1-v/V);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}
+ line('#45d6e8',t=>V*(1-Math.exp(-t/tau)));
+ line('#ffb454',t=>V*Math.exp(-t/tau));
+}
+controls.forEach(id=>$(id).addEventListener('input',draw));
+$('run').addEventListener('click',draw);
+$('reset').addEventListener('click',()=>{[['voltage',8],['cap',10],['res',100],['mass',20],['duration',500]].forEach(([id,v])=>$(id).value=v);draw()});
+draw();
+</script>
+</body>
+</html>
